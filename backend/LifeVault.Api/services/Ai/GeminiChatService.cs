@@ -20,7 +20,8 @@ public class GeminiChatService(
         IReadOnlyList<ChatTurn> messages,
         CancellationToken ct = default)
     {
-        var apiKey = configuration["GEMINI_API_KEY"];
+        // Kopyalarken gelen bosluk/tirnaklari temizle.
+        var apiKey = configuration["GEMINI_API_KEY"]?.Trim().Trim('"', '\'');
 
         if (string.IsNullOrWhiteSpace(apiKey))
         {
@@ -33,6 +34,8 @@ public class GeminiChatService(
             .Where(m => !string.IsNullOrWhiteSpace(m))
             .Distinct()
             .ToList();
+
+        string? lastError = null;
 
         foreach (var model in models)
         {
@@ -58,6 +61,7 @@ public class GeminiChatService(
                      ex is HttpRequestException))
                 {
                     // Zaman asimi veya baglanti kopmasi: gecici hata.
+                    lastError = ex.Message;
                     logger.LogWarning(
                         "Gemini cevap vermedi (model {Model}, deneme {Attempt}): {Error}",
                         model, attempt, ex.Message);
@@ -77,32 +81,44 @@ public class GeminiChatService(
 
                     // Google'in hata mesajini loglara yaz (anahtar icermez).
                     var error = await response.Content.ReadAsStringAsync(ct);
-                    logger.LogWarning(
+                    logger.LogError(
                         "Gemini hatasi {Status} (model {Model}, deneme {Attempt}): {Error}",
                         status, model, attempt, error);
 
+                    var googleMessage = ExtractErrorMessage(error);
+
                     // Bazi modeller dusunmeyi kapatmayi desteklemez:
-                    // ayarsiz tekrar dene.
+                    // 400 gelirse bir kez ayarsiz tekrar dene.
                     if (status == 400 && _disableThinking &&
-                        error.Contains("thinking", StringComparison.OrdinalIgnoreCase))
+                        !IsKeyError(googleMessage))
                     {
                         _disableThinking = false;
                         attempt--;
                         continue;
                     }
 
-                    if (status is 400 or 401 or 403)
+                    if (status == 400 && IsKeyError(googleMessage) ||
+                        status is 401 or 403)
                     {
                         throw new AiNotConfiguredException(
-                            "Gemini istegi reddetti. GEMINI_API_KEY " +
-                            "ayarini kontrol et.");
+                            "Gemini API anahtarini kabul etmedi " +
+                            $"({status}): {googleMessage}");
+                    }
+
+                    if (status == 400)
+                    {
+                        throw new AiNotConfiguredException(
+                            $"Gemini istegi hatali buldu (400): {googleMessage}");
                     }
 
                     if (status == 404)
                     {
                         // Model adi bulunamadi: yedek modeli dene.
+                        lastError = $"Model bulunamadi: {model}";
                         break;
                     }
+
+                    lastError = $"{status}: {googleMessage}";
 
                     if (!IsTemporary(status))
                     {
@@ -115,12 +131,44 @@ public class GeminiChatService(
             }
         }
 
+        if (lastError is not null && lastError.StartsWith("Model bulunamadi"))
+        {
+            throw new AiNotConfiguredException(
+                "Gemini modeli bulunamadi. Ai:Gemini:Model ayarini kontrol et. " +
+                lastError);
+        }
+
         throw new AiBusyException(
             "AI servisi şu an yoğun veya cevap vermiyor, " +
             "biraz sonra tekrar dene.");
     }
 
     private const int MaxAttemptsPerModel = 2;
+
+    // Google hata govdesinden sadece "message" alanini al.
+    private static string ExtractErrorMessage(string body)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            var error = doc.RootElement.GetProperty("error");
+            var message = error.TryGetProperty("message", out var m)
+                ? m.GetString()
+                : null;
+            var reason = error.TryGetProperty("status", out var st)
+                ? st.GetString()
+                : null;
+            return $"{reason} {message}".Trim();
+        }
+        catch
+        {
+            return body.Length > 300 ? body[..300] : body;
+        }
+    }
+
+    private static bool IsKeyError(string message) =>
+        message.Contains("API key", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("API_KEY", StringComparison.OrdinalIgnoreCase);
 
     // Dusunme modu kapali = daha hizli ve kisa cevap.
     // Model desteklemezse ilk 400 hatasinda kapanir.
