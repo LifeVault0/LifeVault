@@ -3,25 +3,26 @@
 AI Asistan, belgelerdeki parçaları vektöre çevirir (embedding), soruya en yakın
 parçaları bulur ve bir dil modeliyle bu parçalara dayanarak cevap üretir.
 
-Varsayılan kurulum ücretsizdir:
-- **Cevap:** Ollama ile bilgisayarında çalışan `qwen3:8b`
+Varsayılan kurulum ücretsizdir ve bir şey indirmen gerekmez:
+- **Cevap:** Google Gemini (`gemini-flash-latest`, ücretsiz katman, kredi kartı gerekmez)
 - **Embedding:** Voyage AI (`voyage-4`, ücretsiz kullanım hakkı var)
 
-İleride Claude'a geçmek tek ayar değişikliği (aşağıda).
+İstersen cevap için yerel Ollama ya da Claude'a tek ayarla geçebilirsin (aşağıda).
 
-## 1. Ollama ve cevap modeli
+## 1. Gemini anahtarı
 
-1. https://ollama.com/download adresinden Ollama'yı indirip kur.
-2. Modeli indir (yaklaşık 5 GB):
+1. https://aistudio.google.com/apikey adresine Google hesabınla gir.
+2. **Create API key** ile anahtar oluştur.
+3. Anahtarı ekle (koda veya `appsettings.json`'a yazılmaz):
 
 ```bash
-ollama pull qwen3:8b
+cd backend/LifeVault.Api
+dotnet user-secrets set "GEMINI_API_KEY" "AIza..."
 ```
 
-3. Dene: `ollama run qwen3:8b "Merhaba, nasılsın?"`
-
-Bilgisayarın zayıfsa (8 GB RAM gibi) `qwen3:4b` indir ve
-`appsettings.Development.json` içinde `"Ai": { "Ollama": { "ChatModel": "qwen3:4b" } }` yaz.
+Ücretsiz katmanın dakikalık ve günlük istek sınırı var. Sınır dolarsa API
+"limit doldu" der, biraz bekleyip tekrar dene. Ücretsiz katmanda Google
+istekleri ürünlerini geliştirmek için kullanabilir, gizli belgelerle dikkatli ol.
 
 ## 2. Embedding anahtarı (Voyage)
 
@@ -55,6 +56,23 @@ eski vektörler ilk soruda otomatik yeniden oluşturulur.
 ```bash
 dotnet ef database update
 ```
+
+## Yerel model (Ollama) kullanmak
+
+İnternetsiz ve tamamen ücretsiz çalışır ama yaklaşık 5 GB indirme gerekir.
+
+```bash
+ollama pull qwen3:8b
+```
+
+`appsettings.Development.json`:
+
+```json
+{ "Ai": { "ChatProvider": "ollama" } }
+```
+
+Zayıf bilgisayarda `"Ollama": { "ChatModel": "qwen3:4b" }` kullan.
+Kurulum: https://ollama.com/download
 
 ## İleride Claude'a geçmek
 

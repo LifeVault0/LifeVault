@@ -4,8 +4,10 @@ namespace LifeVault.Api.Services.Ai;
 public class AiOptions
 {
     // Cevabi ureten model:
-    // "ollama" (yerel, ucretsiz) veya "claude" (bulut, ucretli).
-    public string ChatProvider { get; set; } = "ollama";
+    // "gemini" (bulut, ucretsiz katman, indirme gerekmez),
+    // "ollama" (yerel, ucretsiz, model indirilir) veya
+    // "claude" (bulut, ucretli).
+    public string ChatProvider { get; set; } = "gemini";
 
     // Cevabin en fazla token sayisi.
     public int MaxAnswerTokens { get; set; } = 2048;
@@ -16,11 +18,22 @@ public class AiOptions
     // Bu benzerligin altindaki parcalar kullanilmaz (0-1).
     public double MinSimilarity { get; set; } = 0.2;
 
+    public GeminiOptions Gemini { get; set; } = new();
+
     public ClaudeOptions Claude { get; set; } = new();
 
     public OllamaOptions Ollama { get; set; } = new();
 
     public EmbeddingOptions Embeddings { get; set; } = new();
+}
+
+public class GeminiOptions
+{
+    // Her zaman en guncel Flash modelini kullanan takma ad.
+    public string Model { get; set; } = "gemini-flash-latest";
+
+    public string BaseUrl { get; set; } =
+        "https://generativelanguage.googleapis.com/v1beta";
 }
 
 public class ClaudeOptions

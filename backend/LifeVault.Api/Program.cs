@@ -48,9 +48,10 @@ builder.Services
 builder.Services.AddAuthorization();
 
 // AI soru-cevap (RAG) servisleri.
-// Varsayilan: cevap icin yerel Ollama (ucretsiz).
+// Varsayilan: cevap icin Gemini ucretsiz katmani.
 // Anahtarlar ortam degiskeni / user-secrets ile verilir:
-// VOYAGE_API_KEY ve (Claude secilirse) ANTHROPIC_API_KEY.
+// VOYAGE_API_KEY, GEMINI_API_KEY ve (Claude secilirse)
+// ANTHROPIC_API_KEY.
 builder.Services.Configure<AiOptions>(
     builder.Configuration.GetSection("Ai"));
 
@@ -70,18 +71,23 @@ else
 }
 
 var chatProvider =
-    builder.Configuration["Ai:ChatProvider"] ?? "ollama";
+    builder.Configuration["Ai:ChatProvider"] ?? "gemini";
 
 if (chatProvider.Equals(
         "claude", StringComparison.OrdinalIgnoreCase))
 {
     builder.Services.AddScoped<IChatService, ClaudeChatService>();
 }
-else
+else if (chatProvider.Equals(
+        "ollama", StringComparison.OrdinalIgnoreCase))
 {
     // Yerel model yavas olabilir, bekleme suresini uzat.
     builder.Services.AddHttpClient<IChatService, OllamaChatService>(
         client => client.Timeout = TimeSpan.FromMinutes(5));
+}
+else
+{
+    builder.Services.AddHttpClient<IChatService, GeminiChatService>();
 }
 
 builder.Services.AddScoped<DocumentEmbeddingService>();

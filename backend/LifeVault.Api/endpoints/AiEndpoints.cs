@@ -105,8 +105,8 @@ public static class AiEndpoints
 
                 return Results.Problem(
                     title: "AI servisi hazir degil.",
-                    detail: "AI servisine ulasilamadi. Ollama calisiyor mu, " +
-                        "model indirildi mi, API anahtarlari dogru mu?",
+                    detail: "AI servisine ulasilamadi. API anahtarlari dogru mu? " +
+                        "(Ollama seciliyse: Ollama calisiyor mu?)",
                     statusCode: 502);
             }
             catch (Anthropic.Exceptions.AnthropicException ex)
