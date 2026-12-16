@@ -32,6 +32,9 @@ public class GeminiOptions
     // Her zaman en guncel Flash modelini kullanan takma ad.
     public string Model { get; set; } = "gemini-flash-latest";
 
+    // Ana model yogunsa denenecek daha hafif model.
+    public string FallbackModel { get; set; } = "gemini-flash-lite-latest";
+
     public string BaseUrl { get; set; } =
         "https://generativelanguage.googleapis.com/v1beta";
 }

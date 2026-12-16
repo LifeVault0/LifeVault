@@ -28,9 +28,79 @@ public class GeminiChatService(
                 "GEMINI_API_KEY ayarlanmamis.");
         }
 
+        // Once ana model, yogunsa daha hafif yedek model denenir.
+        var models = new[] { _options.Gemini.Model, _options.Gemini.FallbackModel }
+            .Where(m => !string.IsNullOrWhiteSpace(m))
+            .Distinct()
+            .ToList();
+
+        foreach (var model in models)
+        {
+            for (int attempt = 1; attempt <= MaxAttemptsPerModel; attempt++)
+            {
+                using var response = await SendAsync(
+                    apiKey, model, systemPrompt, messages, ct);
+
+                if (response.IsSuccessStatusCode)
+                {
+                    return await ReadTextAsync(response, ct);
+                }
+
+                var status = (int)response.StatusCode;
+
+                // Google'in hata mesajini loglara yaz (anahtar icermez).
+                var error = await response.Content.ReadAsStringAsync(ct);
+                logger.LogWarning(
+                    "Gemini hatasi {Status} (model {Model}, deneme {Attempt}): {Error}",
+                    status, model, attempt, error);
+
+                if (status is 400 or 401 or 403)
+                {
+                    throw new AiNotConfiguredException(
+                        "Gemini istegi reddetti. GEMINI_API_KEY " +
+                        "ayarini kontrol et.");
+                }
+
+                if (status == 404)
+                {
+                    // Model adi bulunamadi: yedek modeli dene.
+                    break;
+                }
+
+                if (!IsTemporary(status))
+                {
+                    response.EnsureSuccessStatusCode();
+                }
+
+                // Gecici hata (yogunluk / limit): biraz bekle, tekrar dene.
+                if (attempt < MaxAttemptsPerModel)
+                {
+                    await Task.Delay(
+                        TimeSpan.FromSeconds(Math.Pow(2, attempt - 1)), ct);
+                }
+            }
+        }
+
+        throw new AiBusyException(
+            "AI servisi şu an yoğun, biraz sonra tekrar dene.");
+    }
+
+    private const int MaxAttemptsPerModel = 3;
+
+    // 429: limit, 500/502/503/504: Google tarafinda gecici sorun.
+    private static bool IsTemporary(int status) =>
+        status is 429 or 500 or 502 or 503 or 504;
+
+    private async Task<HttpResponseMessage> SendAsync(
+        string apiKey,
+        string model,
+        string systemPrompt,
+        IReadOnlyList<ChatTurn> messages,
+        CancellationToken ct)
+    {
         var url =
             _options.Gemini.BaseUrl.TrimEnd('/') + "/models/" +
-            Uri.EscapeDataString(_options.Gemini.Model) +
+            Uri.EscapeDataString(model) +
             ":generateContent";
 
         using var request = new HttpRequestMessage(HttpMethod.Post, url)
@@ -53,36 +123,13 @@ public class GeminiChatService(
 
         request.Headers.Add("x-goog-api-key", apiKey);
 
-        using var response = await http.SendAsync(request, ct);
+        return await http.SendAsync(request, ct);
+    }
 
-        if ((int)response.StatusCode == 429)
-        {
-            throw new AiNotConfiguredException(
-                "Gemini ucretsiz kullanim limiti doldu. " +
-                "Biraz bekleyip tekrar dene.");
-        }
-
-        if (!response.IsSuccessStatusCode)
-        {
-            // Google'in hata mesajini loglara yaz (anahtar icermez).
-            var error = await response.Content.ReadAsStringAsync(ct);
-            logger.LogError(
-                "Gemini hatasi {Status}: {Error}",
-                (int)response.StatusCode,
-                error);
-
-            var status = (int)response.StatusCode;
-
-            if (status is 400 or 401 or 403 or 404)
-            {
-                throw new AiNotConfiguredException(
-                    "Gemini istegi reddetti. GEMINI_API_KEY ve " +
-                    "Ai:Gemini:Model ayarini kontrol et.");
-            }
-
-            response.EnsureSuccessStatusCode();
-        }
-
+    private static async Task<string> ReadTextAsync(
+        HttpResponseMessage response,
+        CancellationToken ct)
+    {
         var body = await response.Content
             .ReadFromJsonAsync<GeminiResponse>(ct)
             ?? throw new InvalidOperationException(

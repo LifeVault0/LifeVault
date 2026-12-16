@@ -99,6 +99,15 @@ public static class AiEndpoints
                     detail: ex.Message,
                     statusCode: 503);
             }
+            catch (AiBusyException ex)
+            {
+                logger.LogWarning(ex, "AI servisi yogun.");
+
+                return Results.Problem(
+                    title: "AI servisi yogun.",
+                    detail: ex.Message,
+                    statusCode: 503);
+            }
             catch (HttpRequestException ex)
             {
                 logger.LogError(ex, "AI servisine ulasilamadi.");

@@ -129,7 +129,16 @@ function AIAssistant(_props: AIAssistantProps) {
       }
 
       if (!response.ok) {
-        throw new Error('AI cevap veremedi.')
+        // Backend'in Türkçe hata mesajını göster
+        const problem = await response
+          .json()
+          .catch(() => null)
+
+        throw new Error(
+          problem?.detail ||
+          problem?.message ||
+          'AI cevap veremedi. Backend bağlantısını kontrol et.'
+        )
       }
 
       const data: AskResponse =
@@ -157,18 +166,20 @@ function AIAssistant(_props: AIAssistantProps) {
         }
       ])
 
-    } catch {
-      setError(
-        'AI cevap veremedi. Backend bağlantısını kontrol et.'
-      )
+    } catch (err) {
+      const errorMessage =
+        err instanceof Error && err.message !== 'Failed to fetch'
+          ? err.message
+          : 'AI cevap veremedi. Backend bağlantısını kontrol et.'
+
+      setError(errorMessage)
 
       setMessages(previous => [
         ...previous,
         {
           id: crypto.randomUUID(),
           role: 'assistant',
-          content:
-            'Üzgünüm, cevap verirken bir sorun oluştu. Lütfen tekrar dene.'
+          content: `Üzgünüm, şu an cevap veremiyorum. ${errorMessage}`
         }
       ])
 

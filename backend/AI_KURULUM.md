@@ -20,8 +20,11 @@ cd backend/LifeVault.Api
 dotnet user-secrets set "GEMINI_API_KEY" "AIza..."
 ```
 
-Ücretsiz katmanın dakikalık ve günlük istek sınırı var. Sınır dolarsa API
-"limit doldu" der, biraz bekleyip tekrar dene. Ücretsiz katmanda Google
+Ücretsiz katmanın dakikalık ve günlük istek sınırı var ve Google'ın
+sunucuları bazen yoğun olur (503). Backend bu durumda birkaç kez tekrar dener,
+olmazsa daha hafif yedek modele (`Ai:Gemini:FallbackModel`,
+varsayılan `gemini-flash-lite-latest`) geçer. O da olmazsa
+"AI servisi şu an yoğun" der; biraz bekleyip tekrar dene. Ücretsiz katmanda Google
 istekleri ürünlerini geliştirmek için kullanabilir, gizli belgelerle dikkatli ol.
 
 ## 2. Embedding anahtarı (Voyage)
