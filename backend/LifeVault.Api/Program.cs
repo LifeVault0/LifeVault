@@ -3,6 +3,7 @@ using System.Security.Claims;
 using LifeVault.Api.Data;
 using LifeVault.Api.Dtos;
 using LifeVault.Api.Models;
+using LifeVault.Api.Services.Ai;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -45,6 +46,30 @@ builder.Services
     .AddEntityFrameworkStores<LifeVaultDbContext>();
 
 builder.Services.AddAuthorization();
+
+// AI soru-cevap (RAG) servisleri.
+// Anahtarlar ortam degiskeninden okunur:
+// ANTHROPIC_API_KEY ve (Voyage kullaniliyorsa) VOYAGE_API_KEY.
+builder.Services.Configure<AiOptions>(
+    builder.Configuration.GetSection("Ai"));
+
+var embeddingProvider =
+    builder.Configuration["Ai:Embeddings:Provider"] ?? "voyage";
+
+if (embeddingProvider.Equals(
+        "ollama", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddHttpClient<IEmbeddingService,
+        OllamaEmbeddingService>();
+}
+else
+{
+    builder.Services.AddHttpClient<IEmbeddingService,
+        VoyageEmbeddingService>();
+}
+
+builder.Services.AddScoped<DocumentEmbeddingService>();
+builder.Services.AddScoped<RagService>();
 
 var app = builder.Build();
 
@@ -294,4 +319,5 @@ static NoteResponse ToNoteResponse(Note note)
 app.MapDocumentChunkEndpoints();
 app.MapDocumentEndpoints();
 app.MapReminderEndpoints();
+app.MapAiEndpoints();
 app.Run();

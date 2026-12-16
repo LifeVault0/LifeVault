@@ -80,6 +80,12 @@ namespace LifeVault.Api.Migrations
                     b.Property<int>("DocumentId")
                         .HasColumnType("integer");
 
+                    b.PrimitiveCollection<float[]>("Embedding")
+                        .HasColumnType("real[]");
+
+                    b.Property<string>("EmbeddingModel")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DocumentId");
