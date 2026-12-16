@@ -30,7 +30,7 @@ public class OllamaEmbeddingService(
         List<string> texts,
         CancellationToken ct)
     {
-        var url = _options.OllamaUrl.TrimEnd('/') + "/api/embed";
+        var url = options.Value.Ollama.Url.TrimEnd('/') + "/api/embed";
 
         using var response = await http.PostAsJsonAsync(
             url,

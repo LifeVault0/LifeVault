@@ -101,11 +101,12 @@ public static class AiEndpoints
             }
             catch (HttpRequestException ex)
             {
-                logger.LogError(ex, "Embedding servisine ulasilamadi.");
+                logger.LogError(ex, "AI servisine ulasilamadi.");
 
                 return Results.Problem(
                     title: "AI servisi hazir degil.",
-                    detail: "Embedding servisine ulasilamadi.",
+                    detail: "AI servisine ulasilamadi. Ollama calisiyor mu, " +
+                        "model indirildi mi, API anahtarlari dogru mu?",
                     statusCode: 502);
             }
             catch (Anthropic.Exceptions.AnthropicException ex)

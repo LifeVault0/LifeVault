@@ -1,6 +1,4 @@
 using System.Text;
-using Anthropic;
-using Anthropic.Models.Messages;
 using LifeVault.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -19,17 +17,13 @@ public record AiSource(
 
 public record AiAnswer(string Answer, List<AiSource> Sources);
 
-public class AiNotConfiguredException(string message)
-    : Exception(message);
-
-// Soru -> ilgili belge parcalarini bul -> Claude ile cevapla.
+// Soru -> ilgili belge parcalarini bul -> dil modeli ile cevapla.
 public class RagService(
     LifeVaultDbContext db,
     IEmbeddingService embeddings,
     DocumentEmbeddingService documentEmbeddings,
-    IConfiguration configuration,
-    IOptions<AiOptions> options,
-    ILogger<RagService> logger)
+    IChatService chat,
+    IOptions<AiOptions> options)
 {
     private readonly AiOptions _options = options.Value;
 
@@ -56,15 +50,6 @@ public class RagService(
         IReadOnlyList<ChatTurn> history,
         CancellationToken ct = default)
     {
-        // API anahtari ortam degiskeninden okunur, koda yazilmaz.
-        var apiKey = configuration["ANTHROPIC_API_KEY"];
-
-        if (string.IsNullOrWhiteSpace(apiKey))
-        {
-            throw new AiNotConfiguredException(
-                "ANTHROPIC_API_KEY ayarlanmamis.");
-        }
-
         // 1. Eksik vektorleri tamamla (eski belgeler icin).
         await documentEmbeddings.EnsureEmbeddingsForUserAsync(
             userId, ct);
@@ -85,9 +70,9 @@ public class RagService(
                 []);
         }
 
-        // 3. Claude'a belgeleri ve soruyu gonder.
-        var answer = await AskClaudeAsync(
-            apiKey, question, history, sources, ct);
+        // 3. Belgeleri ve soruyu dil modeline gonder.
+        var answer = await GenerateAnswerAsync(
+            question, history, sources, ct);
 
         return new AiAnswer(answer, sources);
     }
@@ -158,8 +143,7 @@ public class RagService(
             .ToList();
     }
 
-    private async Task<string> AskClaudeAsync(
-        string apiKey,
+    private async Task<string> GenerateAnswerAsync(
         string question,
         IReadOnlyList<ChatTurn> history,
         List<AiSource> sources,
@@ -169,8 +153,8 @@ public class RagService(
 
         for (int i = 0; i < sources.Count; i++)
         {
-            context.Append(
-                $"<belge no=\"{i + 1}\" ad=\"{sources[i].DocumentName.Replace("\"", "'")}\">\n");
+            var name = sources[i].DocumentName.Replace("\"", "'");
+            context.Append($"<belge no=\"{i + 1}\" ad=\"{name}\">\n");
             context.Append(sources[i].Snippet);
             context.Append("\n</belge>\n");
         }
@@ -178,58 +162,13 @@ public class RagService(
         context.Append("</belgeler>\n\n");
         context.Append("Soru: ").Append(question);
 
-        var messages = new List<MessageParam>();
+        // Onceki sohbet + belgelerle birlikte yeni soru.
+        var messages = history
+            .Append(new ChatTurn("user", context.ToString()))
+            .ToList();
 
-        // Onceki sohbet (takip sorulari icin).
-        foreach (var turn in history)
-        {
-            if (turn.Role == "assistant")
-            {
-                messages.Add(new AssistantMessageParam
-                {
-                    Content = turn.Content
-                });
-            }
-            else
-            {
-                messages.Add(new UserMessageParam
-                {
-                    Content = turn.Content
-                });
-            }
-        }
-
-        messages.Add(new UserMessageParam
-        {
-            Content = context.ToString()
-        });
-
-        AnthropicClient client = new() { ApiKey = apiKey };
-
-        var response = await client.Messages.Create(
-            new MessageCreateParams
-            {
-                Model = _options.ChatModel,
-                MaxTokens = _options.MaxAnswerTokens,
-                System = SystemPrompt,
-                // Basit soru-cevap icin dusuk efor: hizli ve ucuz.
-                OutputConfig = new OutputConfig { Effort = Effort.Low },
-                Messages = messages
-            },
-            ct);
-
-        if (response.StopReason == StopReason.Refusal)
-        {
-            logger.LogWarning("Claude soruyu cevaplamayi reddetti.");
-            return "Üzgünüm, bu soruya cevap veremiyorum.";
-        }
-
-        var text = string.Join(
-            "",
-            response.Content
-                .Select(b => b.Value)
-                .OfType<TextBlock>()
-                .Select(t => t.Text));
+        var text = await chat.CompleteAsync(
+            SystemPrompt, messages, ct);
 
         return string.IsNullOrWhiteSpace(text)
             ? "Bir cevap üretilemedi. Lütfen tekrar dene."

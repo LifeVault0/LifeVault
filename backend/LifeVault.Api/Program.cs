@@ -48,8 +48,9 @@ builder.Services
 builder.Services.AddAuthorization();
 
 // AI soru-cevap (RAG) servisleri.
-// Anahtarlar ortam degiskeninden okunur:
-// ANTHROPIC_API_KEY ve (Voyage kullaniliyorsa) VOYAGE_API_KEY.
+// Varsayilan: cevap icin yerel Ollama (ucretsiz).
+// Anahtarlar ortam degiskeni / user-secrets ile verilir:
+// VOYAGE_API_KEY ve (Claude secilirse) ANTHROPIC_API_KEY.
 builder.Services.Configure<AiOptions>(
     builder.Configuration.GetSection("Ai"));
 
@@ -66,6 +67,21 @@ else
 {
     builder.Services.AddHttpClient<IEmbeddingService,
         VoyageEmbeddingService>();
+}
+
+var chatProvider =
+    builder.Configuration["Ai:ChatProvider"] ?? "ollama";
+
+if (chatProvider.Equals(
+        "claude", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddScoped<IChatService, ClaudeChatService>();
+}
+else
+{
+    // Yerel model yavas olabilir, bekleme suresini uzat.
+    builder.Services.AddHttpClient<IChatService, OllamaChatService>(
+        client => client.Timeout = TimeSpan.FromMinutes(5));
 }
 
 builder.Services.AddScoped<DocumentEmbeddingService>();
