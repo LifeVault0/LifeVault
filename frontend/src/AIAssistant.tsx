@@ -9,10 +9,12 @@ import {
 
 
 // Sohbet mesajlarının veri yapısı
+
 interface ChatMessage {
   id: string
   role: 'user' | 'assistant'
   content: string
+  kind?: 'document-search' | 'ai-answer'
 }
 
 // Backend bağlantısı
@@ -129,14 +131,25 @@ function AIAssistant(_props: AIAssistantProps) {
               .join('\n\n────────────\n\n')
 
       // Sonucu sohbete ekle
-      setMessages(previous => [
-        ...previous,
-        {
-          id: crypto.randomUUID(),
-          role: 'assistant',
-          content: answer
-        }
-      ])
+
+
+setMessages(previous => [
+  ...previous,
+  ...(data.results.length === 0
+    ? [{
+        id: crypto.randomUUID(),
+        role: 'assistant' as const,
+        kind: 'document-search' as const,
+        content: answer
+      }]
+    : data.results.slice(0, 3).map(result => ({
+        id: crypto.randomUUID(),
+        role: 'assistant' as const,
+        kind: 'document-search' as const,
+        content: `📄 ${result.documentName}\n\n${result.content.slice(0, 300)}`
+      })))
+])
+
 
     } catch {
       setError(
@@ -263,14 +276,21 @@ function AIAssistant(_props: AIAssistantProps) {
 
               <div
                 key={message.id}
-                className={`ai-message ${message.role}`}
+
+className={`ai-message ${message.role} ${message.kind === 'document-search' ? 'document-search' : ''}`}
+
               >
 
-                <strong>
-                  {message.role === 'user'
-                    ? '👤 Sen'
-                    : '🤖 AI Asistan'}
-                </strong>
+
+
+<strong>
+  {message.role === 'user'
+    ? '👤 Sen'
+    : message.kind === 'document-search'
+      ? '📄 Belge Arama Sonucu'
+      : '🤖 AI Asistan'}
+</strong>
+
 
                 <p
                   style={{
@@ -279,6 +299,24 @@ function AIAssistant(_props: AIAssistantProps) {
                 >
                   {message.content}
                 </p>
+
+
+{message.kind === 'document-search' &&
+  message.content.startsWith('📄 ') && (
+
+    <button
+      type="button"
+      onClick={() => {
+        void navigator.clipboard
+          .writeText(message.content)
+          .catch(() => {
+            alert('Metin kopyalanamadı.')
+          })
+      }}
+    >
+      📋 Metni Kopyala
+    </button>
+  )}
 
               </div>
 
