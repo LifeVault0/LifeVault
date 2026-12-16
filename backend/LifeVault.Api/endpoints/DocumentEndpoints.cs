@@ -4,6 +4,7 @@ using System.Security.Claims;
 using LifeVault.Api.Data;
 using LifeVault.Api.Models;
 using LifeVault.Api.Services;
+using LifeVault.Api.Services.Ai;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -327,7 +328,9 @@ public static class DocumentEndpoints
     private static async Task<IResult> UploadDocument(
         IFormFile file,
         ClaimsPrincipal user,
-        LifeVaultDbContext db)
+        LifeVaultDbContext db,
+        DocumentEmbeddingService documentEmbeddings,
+        ILogger<DocumentEmbeddingService> logger)
     {
         var userId = user.FindFirstValue(
             ClaimTypes.NameIdentifier);
@@ -445,6 +448,21 @@ public static class DocumentEndpoints
 
             // Yeni belgenin metnini otomatik parcala.
             await EnsureChunksAsync(document, db);
+
+            // Parcalari AI arama icin vektore cevir.
+            // Basarisiz olursa yukleme yine de basarili sayilir;
+            // eksik vektorler ilk soruda tamamlanir.
+            try
+            {
+                await documentEmbeddings
+                    .EnsureEmbeddingsForUserAsync(userId);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex,
+                    "Belge vektorleri olusturulamadi, " +
+                    "ilk soruda tekrar denenecek.");
+            }
 
             return Results.Created(
                 $"/api/documents/{document.Id}",
