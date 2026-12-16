@@ -67,7 +67,8 @@ if (embeddingProvider.Equals(
 else
 {
     builder.Services.AddHttpClient<IEmbeddingService,
-        VoyageEmbeddingService>();
+        VoyageEmbeddingService>(
+        client => client.Timeout = TimeSpan.FromSeconds(30));
 }
 
 var chatProvider =
@@ -87,7 +88,9 @@ else if (chatProvider.Equals(
 }
 else
 {
-    builder.Services.AddHttpClient<IChatService, GeminiChatService>();
+    // Sure siniri her deneme icin servis icinde uygulanir.
+    builder.Services.AddHttpClient<IChatService, GeminiChatService>(
+        client => client.Timeout = Timeout.InfiniteTimeSpan);
 }
 
 builder.Services.AddScoped<DocumentEmbeddingService>();

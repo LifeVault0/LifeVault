@@ -38,54 +38,100 @@ public class GeminiChatService(
         {
             for (int attempt = 1; attempt <= MaxAttemptsPerModel; attempt++)
             {
-                using var response = await SendAsync(
-                    apiKey, model, systemPrompt, messages, ct);
+                // Her deneme icin ayri sure siniri.
+                using var attemptCts =
+                    CancellationTokenSource.CreateLinkedTokenSource(ct);
+                attemptCts.CancelAfter(TimeSpan.FromSeconds(
+                    Math.Max(5, _options.Gemini.TimeoutSeconds)));
 
-                if (response.IsSuccessStatusCode)
+                HttpResponseMessage response;
+
+                try
                 {
-                    return await ReadTextAsync(response, ct);
+                    response = await SendAsync(
+                        apiKey, model, systemPrompt, messages,
+                        _disableThinking, attemptCts.Token);
+                }
+                catch (Exception ex) when (
+                    !ct.IsCancellationRequested &&
+                    (ex is OperationCanceledException ||
+                     ex is HttpRequestException))
+                {
+                    // Zaman asimi veya baglanti kopmasi: gecici hata.
+                    logger.LogWarning(
+                        "Gemini cevap vermedi (model {Model}, deneme {Attempt}): {Error}",
+                        model, attempt, ex.Message);
+
+                    await WaitBeforeRetryAsync(attempt, ct);
+                    continue;
                 }
 
-                var status = (int)response.StatusCode;
-
-                // Google'in hata mesajini loglara yaz (anahtar icermez).
-                var error = await response.Content.ReadAsStringAsync(ct);
-                logger.LogWarning(
-                    "Gemini hatasi {Status} (model {Model}, deneme {Attempt}): {Error}",
-                    status, model, attempt, error);
-
-                if (status is 400 or 401 or 403)
+                using (response)
                 {
-                    throw new AiNotConfiguredException(
-                        "Gemini istegi reddetti. GEMINI_API_KEY " +
-                        "ayarini kontrol et.");
-                }
+                    if (response.IsSuccessStatusCode)
+                    {
+                        return await ReadTextAsync(response, ct);
+                    }
 
-                if (status == 404)
-                {
-                    // Model adi bulunamadi: yedek modeli dene.
-                    break;
-                }
+                    var status = (int)response.StatusCode;
 
-                if (!IsTemporary(status))
-                {
-                    response.EnsureSuccessStatusCode();
+                    // Google'in hata mesajini loglara yaz (anahtar icermez).
+                    var error = await response.Content.ReadAsStringAsync(ct);
+                    logger.LogWarning(
+                        "Gemini hatasi {Status} (model {Model}, deneme {Attempt}): {Error}",
+                        status, model, attempt, error);
+
+                    // Bazi modeller dusunmeyi kapatmayi desteklemez:
+                    // ayarsiz tekrar dene.
+                    if (status == 400 && _disableThinking &&
+                        error.Contains("thinking", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _disableThinking = false;
+                        attempt--;
+                        continue;
+                    }
+
+                    if (status is 400 or 401 or 403)
+                    {
+                        throw new AiNotConfiguredException(
+                            "Gemini istegi reddetti. GEMINI_API_KEY " +
+                            "ayarini kontrol et.");
+                    }
+
+                    if (status == 404)
+                    {
+                        // Model adi bulunamadi: yedek modeli dene.
+                        break;
+                    }
+
+                    if (!IsTemporary(status))
+                    {
+                        response.EnsureSuccessStatusCode();
+                    }
                 }
 
                 // Gecici hata (yogunluk / limit): biraz bekle, tekrar dene.
-                if (attempt < MaxAttemptsPerModel)
-                {
-                    await Task.Delay(
-                        TimeSpan.FromSeconds(Math.Pow(2, attempt - 1)), ct);
-                }
+                await WaitBeforeRetryAsync(attempt, ct);
             }
         }
 
         throw new AiBusyException(
-            "AI servisi şu an yoğun, biraz sonra tekrar dene.");
+            "AI servisi şu an yoğun veya cevap vermiyor, " +
+            "biraz sonra tekrar dene.");
     }
 
-    private const int MaxAttemptsPerModel = 3;
+    private const int MaxAttemptsPerModel = 2;
+
+    // Dusunme modu kapali = daha hizli ve kisa cevap.
+    // Model desteklemezse ilk 400 hatasinda kapanir.
+    private static volatile bool _disableThinking = true;
+
+    private static Task WaitBeforeRetryAsync(
+        int attempt,
+        CancellationToken ct)
+        => attempt < MaxAttemptsPerModel
+            ? Task.Delay(TimeSpan.FromSeconds(attempt), ct)
+            : Task.CompletedTask;
 
     // 429: limit, 500/502/503/504: Google tarafinda gecici sorun.
     private static bool IsTemporary(int status) =>
@@ -96,12 +142,27 @@ public class GeminiChatService(
         string model,
         string systemPrompt,
         IReadOnlyList<ChatTurn> messages,
+        bool disableThinking,
         CancellationToken ct)
     {
         var url =
             _options.Gemini.BaseUrl.TrimEnd('/') + "/models/" +
             Uri.EscapeDataString(model) +
             ":generateContent";
+
+        object generationConfig = disableThinking
+            ? new
+            {
+                temperature = 0.2,
+                maxOutputTokens = _options.MaxAnswerTokens,
+                thinkingConfig = new { thinkingBudget = 0 }
+            }
+            : new
+            {
+                temperature = 0.2,
+                // Dusunme tokenlari da buna dahil, pay birak.
+                maxOutputTokens = _options.MaxAnswerTokens * 4
+            };
 
         using var request = new HttpRequestMessage(HttpMethod.Post, url)
         {
@@ -117,7 +178,7 @@ public class GeminiChatService(
                     role = m.Role == "assistant" ? "model" : "user",
                     parts = new[] { new { text = m.Content } }
                 }),
-                generationConfig = new { temperature = 0.2 }
+                generationConfig
             })
         };
 

@@ -13,7 +13,7 @@ public class AiOptions
     public int MaxAnswerTokens { get; set; } = 2048;
 
     // Soruya en yakin kac belge parcasi kullanilacak.
-    public int TopK { get; set; } = 6;
+    public int TopK { get; set; } = 4;
 
     // Bu benzerligin altindaki parcalar kullanilmaz (0-1).
     public double MinSimilarity { get; set; } = 0.2;
@@ -34,6 +34,9 @@ public class GeminiOptions
 
     // Ana model yogunsa denenecek daha hafif model.
     public string FallbackModel { get; set; } = "gemini-flash-lite-latest";
+
+    // Tek bir denemede en fazla bekleme suresi (saniye).
+    public int TimeoutSeconds { get; set; } = 30;
 
     public string BaseUrl { get; set; } =
         "https://generativelanguage.googleapis.com/v1beta";

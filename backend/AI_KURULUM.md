@@ -21,10 +21,12 @@ dotnet user-secrets set "GEMINI_API_KEY" "AIza..."
 ```
 
 Ücretsiz katmanın dakikalık ve günlük istek sınırı var ve Google'ın
-sunucuları bazen yoğun olur (503). Backend bu durumda birkaç kez tekrar dener,
+sunucuları bazen yoğun olur (503) ya da geç cevap verir. Backend her denemede
+en fazla `Ai:Gemini:TimeoutSeconds` (varsayılan 30) saniye bekler, tekrar dener,
 olmazsa daha hafif yedek modele (`Ai:Gemini:FallbackModel`,
 varsayılan `gemini-flash-lite-latest`) geçer. O da olmazsa
-"AI servisi şu an yoğun" der; biraz bekleyip tekrar dene. Ücretsiz katmanda Google
+"AI servisi şu an yoğun" der; biraz bekleyip tekrar dene. Hız için Gemini'nin
+"düşünme" modu kapalı gönderilir (model desteklemezse otomatik açık bırakılır). Ücretsiz katmanda Google
 istekleri ürünlerini geliştirmek için kullanabilir, gizli belgelerle dikkatli ol.
 
 ## 2. Embedding anahtarı (Voyage)

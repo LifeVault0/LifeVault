@@ -108,6 +108,19 @@ public static class AiEndpoints
                     detail: ex.Message,
                     statusCode: 503);
             }
+            catch (Exception ex) when (
+                ex is OperationCanceledException &&
+                !ct.IsCancellationRequested)
+            {
+                // Embedding veya AI servisi zamaninda cevap vermedi.
+                logger.LogWarning(ex, "AI servisi zaman asimina ugradi.");
+
+                return Results.Problem(
+                    title: "AI servisi yogun.",
+                    detail: "AI servisi zamanında cevap vermedi, " +
+                        "biraz sonra tekrar dene.",
+                    statusCode: 504);
+            }
             catch (HttpRequestException ex)
             {
                 logger.LogError(ex, "AI servisine ulasilamadi.");
