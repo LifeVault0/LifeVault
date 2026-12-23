@@ -1,5 +1,6 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
+import NotificationPermission from './NotificationPermission'
 
 // Hatırlatıcı veri yapısı
 interface Reminder {
@@ -11,6 +12,9 @@ interface Reminder {
 
 interface RemindersProps {
   accessToken: string
+  // Hatırlatıcılar değiştikçe artar, liste yeniden yüklenir
+  version: number
+  onChanged: () => void
   onUnauthorized: () => void
 }
 
@@ -69,7 +73,7 @@ function Reminders(_props: RemindersProps) {
     void loadReminders()
 
     return () => controller.abort()
-  }, [_props.accessToken, _props.onUnauthorized])
+  }, [_props.accessToken, _props.onUnauthorized, _props.version])
 
   // Hatırlatıcı arama
 const [search, setSearch] = useState('')
@@ -146,6 +150,7 @@ const [filter, setFilter] = useState<
 
       setTitle('')
       setDateTime('')
+      _props.onChanged()
 
     } catch {
       setError(
@@ -196,6 +201,7 @@ const [filter, setFilter] = useState<
           item.id === id ? updatedReminder : item
         )
       )
+      _props.onChanged()
 
     } catch {
       setError('Hatırlatıcı güncellenemedi.')
@@ -232,6 +238,7 @@ const [filter, setFilter] = useState<
       setReminders(previous =>
         previous.filter(reminder => reminder.id !== id)
       )
+      _props.onChanged()
 
     } catch {
       setError('Hatırlatıcı silinemedi. Tekrar dene.')
@@ -357,6 +364,8 @@ if (
         Yapman gereken işleri planla ve
         önemli tarihleri takip et.
       </p>
+
+<NotificationPermission />
 
 {/* HATIRLATICI İSTATİSTİKLERİ */}
 <div className="reminder-stats">
