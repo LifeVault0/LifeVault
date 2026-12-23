@@ -21,16 +21,20 @@ interface AIAssistantProps {
   onUnauthorized: () => void
 }
 
-// Belge arama API'sinden dönen veri
-interface SearchResult {
+// AI soru-cevap API'sinden dönen kaynak
+interface AISource {
+  documentId: number
   documentName: string
-  content: string
+  chunkIndex: number
+  score: number
 }
 
-interface SearchResponse {
-  count: number
-  results: SearchResult[]
+interface AskResponse {
+  answer: string
+  sources: AISource[]
 }
+
+const MAX_QUESTION_LENGTH = 1000
 
 function AIAssistant(_props: AIAssistantProps) {
 
@@ -60,7 +64,7 @@ function AIAssistant(_props: AIAssistantProps) {
     }
   }, [messages, isLoading])
 
-  // BELGELERDE ARAMA - GET API
+  // AI'YA SORU SORMA - POST API
   async function handleSendMessage(
     event: FormEvent<HTMLFormElement>
   ) {
@@ -72,14 +76,22 @@ function AIAssistant(_props: AIAssistantProps) {
 
     if (!messageText) return
 
-    if (messageText.length > 100) {
+    if (messageText.length > MAX_QUESTION_LENGTH) {
       setError(
-        'Arama metni en fazla 100 karakter olabilir.'
+        `Soru en fazla ${MAX_QUESTION_LENGTH} karakter olabilir.`
       )
       return
     }
 
     setError('')
+
+    // Takip soruları için önceki sohbet
+    const history = messages
+      .slice(-10)
+      .map(message => ({
+        role: message.role,
+        content: message.content
+      }))
 
     // Kullanıcının mesajını ekle
     setMessages(previous => [
@@ -96,11 +108,17 @@ function AIAssistant(_props: AIAssistantProps) {
 
     try {
       const response = await fetch(
-        `http://localhost:5127/api/documents/chunks/search?q=${encodeURIComponent(messageText)}`,
+        'http://localhost:5127/api/ai/ask',
         {
+          method: 'POST',
           headers: {
+            'Content-Type': 'application/json',
             Authorization: `Bearer ${_props.accessToken}`
-          }
+          },
+          body: JSON.stringify({
+            question: messageText,
+            history
+          })
         }
       )
 
@@ -111,22 +129,32 @@ function AIAssistant(_props: AIAssistantProps) {
       }
 
       if (!response.ok) {
-        throw new Error('Belge araması başarısız.')
+        // Backend'in Türkçe hata mesajını göster
+        const problem = await response
+          .json()
+          .catch(() => null)
+
+        throw new Error(
+          problem?.detail ||
+          problem?.message ||
+          'AI cevap veremedi. Backend bağlantısını kontrol et.'
+        )
       }
 
-      const data: SearchResponse =
+      const data: AskResponse =
         await response.json()
 
-      // Belge arama sonucunu hazırla
+      // Cevabın altına kullanılan belgeleri ekle
+      const sourceNames = [
+        ...new Set(
+          data.sources.map(source => source.documentName)
+        )
+      ]
+
       const answer =
-        data.results.length === 0
-          ? 'Belgelerinde bu ifadeyle eşleşen bir metin bulunamadı.'
-          : data.results
-              .slice(0, 3)
-              .map(result =>
-                `📄 ${result.documentName}\n\n${result.content.slice(0, 300)}`
-              )
-              .join('\n\n────────────\n\n')
+        sourceNames.length === 0
+          ? data.answer
+          : `${data.answer}\n\n📄 Kaynaklar: ${sourceNames.join(', ')}`
 
       // Sonucu sohbete ekle
       setMessages(previous => [
@@ -138,18 +166,20 @@ function AIAssistant(_props: AIAssistantProps) {
         }
       ])
 
-    } catch {
-      setError(
-        'Belge araması yapılamadı. Backend bağlantısını kontrol et.'
-      )
+    } catch (err) {
+      const errorMessage =
+        err instanceof Error && err.message !== 'Failed to fetch'
+          ? err.message
+          : 'AI cevap veremedi. Backend bağlantısını kontrol et.'
+
+      setError(errorMessage)
 
       setMessages(previous => [
         ...previous,
         {
           id: crypto.randomUUID(),
           role: 'assistant',
-          content:
-            'Üzgünüm, arama sırasında bir sorun oluştu. Lütfen tekrar dene.'
+          content: `Üzgünüm, şu an cevap veremiyorum. ${errorMessage}`
         }
       ])
 
@@ -205,10 +235,10 @@ function AIAssistant(_props: AIAssistantProps) {
         </p>
 
         <p>
-          Şu anda belgelerinde kelime veya
-          ifade arayabilirsin.
-          LifeVault, yüklediğin belgelerde
-          eşleşen metinleri bulup gösterecek.
+          Belgelerin hakkında istediğin soruyu
+          sorabilirsin. LifeVault, yüklediğin
+          belgelerdeki ilgili kısımları bulup
+          sana onlara dayanarak cevap verecek.
         </p>
 
       </div>
@@ -247,12 +277,12 @@ function AIAssistant(_props: AIAssistantProps) {
               </h3>
 
               <p>
-                Belgelerinde aramak istediğin
-                kelimeyi aşağıya yaz.
+                Belgelerinle ilgili sorunu
+                aşağıya yaz.
               </p>
 
               <p>
-                Örnek: yazılım mühendisliği
+                Örnek: Kira sözleşmem ne zaman bitiyor?
               </p>
 
             </div>
@@ -299,7 +329,7 @@ function AIAssistant(_props: AIAssistantProps) {
               </strong>
 
               <p>
-                ⏳ Belgelerinde aranıyor...
+                ⏳ Düşünüyorum...
               </p>
 
             </div>
@@ -335,14 +365,14 @@ function AIAssistant(_props: AIAssistantProps) {
 
           <textarea
             id="aiMessage"
-            placeholder="Belgelerinde aramak istediğin kelimeyi yaz..."
+            placeholder="Belgelerinle ilgili bir soru sor..."
             value={input}
             onChange={event =>
               setInput(event.target.value)
             }
             onKeyDown={handleMessageKeyDown}
             rows={3}
-            maxLength={100}
+            maxLength={MAX_QUESTION_LENGTH}
             disabled={isLoading}
           />
 
@@ -351,8 +381,8 @@ function AIAssistant(_props: AIAssistantProps) {
             disabled={!input.trim() || isLoading}
           >
             {isLoading
-              ? '⏳ Belgelerde aranıyor...'
-              : '🔍 Belgelerimde Ara'}
+              ? '⏳ Cevap hazırlanıyor...'
+              : '✨ Sor'}
           </button>
 
         </form>
