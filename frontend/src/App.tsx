@@ -1,5 +1,6 @@
 import Reminders from './Reminders'
-import { useEffect, useState } from 'react'
+import ReminderNotifier from './ReminderNotifier'
+import { useCallback, useEffect, useState } from 'react'
 import './App.css'
 import Documents from './Documents'
 import Auth from './Auth'
@@ -39,6 +40,17 @@ function App() {
 
 useState<'notes' | 'documents' | 'reminders' | 'ai'>('notes')
 
+
+  // Hatırlatıcılar değiştikçe artar; sayfa ve bildirimler eşitlenir
+  const [remindersVersion, setRemindersVersion] = useState(0)
+
+  const refreshReminders = useCallback(
+    () => setRemindersVersion(version => version + 1), []
+  )
+
+  const openReminders = useCallback(
+    () => setActivePage('reminders'), []
+  )
 
   // Düzenlenen not
   const [editingId, setEditingId] =
@@ -442,6 +454,8 @@ useState<'notes' | 'documents' | 'reminders' | 'ai'>('notes')
 
 <Reminders
   accessToken={accessToken}
+  version={remindersVersion}
+  onChanged={refreshReminders}
   onUnauthorized={handleUnauthorized}
 />
 
@@ -654,6 +668,15 @@ useState<'notes' | 'documents' | 'reminders' | 'ai'>('notes')
         )}
 
       </main>
+
+      {/* ZAMANI GELEN HATIRLATICILAR (her sayfada görünür) */}
+      <ReminderNotifier
+        accessToken={accessToken}
+        version={remindersVersion}
+        onChanged={refreshReminders}
+        onOpenReminders={openReminders}
+        onUnauthorized={handleUnauthorized}
+      />
 
     </div>
   )
